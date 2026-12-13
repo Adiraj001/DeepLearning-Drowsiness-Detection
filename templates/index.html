@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Drowsiness Detection</title>
+<style>
+  body { font-family: Segoe UI, Arial, sans-serif; background: #12151c; color: #eee; margin: 0; padding: 24px; text-align: center; }
+  h1 { margin-top: 0; }
+  .controls { margin-bottom: 16px; }
+  select, button { font-size: 16px; padding: 8px 14px; border-radius: 6px; border: 1px solid #444; background: #1f2430; color: #eee; cursor: pointer; }
+  button:hover { background: #2b3242; }
+  #feed { display: block; margin: 0 auto; max-width: 100%; width: 720px; border: 4px solid #333; border-radius: 8px; background: #000; }
+  #feed.alert { border-color: #e53935; }
+  #status { margin-top: 16px; font-size: 22px; font-weight: 600; }
+  #status.alert { color: #ff5252; }
+</style>
+</head>
+<body>
+  <h1>Deep Drowsiness Detection</h1>
+  <div class="controls">
+    <label for="camera">Input source: </label>
+    <select id="camera"></select>
+    <button id="refresh">Refresh list</button>
+    <button id="stop">Stop</button>
+    <button id="test">Test sound</button>
+  </div>
+  <img id="feed" src="/video_feed" alt="video feed">
+  <div id="status">No camera selected</div>
+
+<script>
+const sel = document.getElementById('camera');
+const statusEl = document.getElementById('status');
+const feed = document.getElementById('feed');
+
+async function loadCameras() {
+  sel.innerHTML = '<option>Scanning...</option>';
+  const r = await (await fetch('/cameras')).json();
+  sel.innerHTML = '';
+  const none = new Option('-- select camera --', '');
+  sel.add(none);
+  r.cameras.forEach(i => sel.add(new Option('Camera ' + i, i)));
+  sel.value = r.current === null ? '' : r.current;
+  if (!r.cameras.length) statusEl.textContent = 'No cameras found';
+}
+
+async function setSource(src) {
+  await fetch('/select', {method: 'POST', headers: {'Content-Type': 'application/json'},
+                          body: JSON.stringify({source: src === '' ? null : Number(src)})});
+}
+
+sel.addEventListener('change', () => setSource(sel.value));
+document.getElementById('refresh').addEventListener('click', loadCameras);
+document.getElementById('stop').addEventListener('click', () => { sel.value = ''; setSource(''); });
+
+// ---- alarm sound (browser Web Audio; needs one user click to be allowed) ----
+let audioCtx = null;
+function unlockAudio() {
+  if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+}
+['click', 'keydown', 'change'].forEach(e => document.addEventListener(e, unlockAudio));
+
+function beep() {
+  if (!audioCtx || audioCtx.state !== 'running') return;
+  const osc = audioCtx.createOscillator();
+  const gain = audioCtx.createGain();
+  osc.type = 'square';
+  osc.frequency.value = 880;
+  gain.gain.value = 0.25;
+  osc.connect(gain); gain.connect(audioCtx.destination);
+  osc.start();
+  osc.stop(audioCtx.currentTime + 0.25);
+}
+
+let alarmTimer = null;
+function setAlarm(on) {
+  if (on && !alarmTimer) { beep(); alarmTimer = setInterval(beep, 500); }
+  if (!on && alarmTimer) { clearInterval(alarmTimer); alarmTimer = null; }
+}
+
+setInterval(async () => {
+  const s = await (await fetch('/status')).json();
+  statusEl.textContent = s.status;
+  statusEl.classList.toggle('alert', s.drowsy);
+  feed.classList.toggle('alert', s.drowsy);
+  setAlarm(s.drowsy);
+}, 500);
+
+document.getElementById('test').addEventListener('click', () => { unlockAudio(); beep(); });
+
+loadCameras();
+</script>
+</body>
+</html>

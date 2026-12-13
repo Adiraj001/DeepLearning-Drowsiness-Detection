@@ -1,0 +1,9 @@
+matplotlib
+numpy
+opencv-python<5
+Pillow
+PyYAML
+torch
+torchvision
+tqdm
+Flask
